@@ -36,14 +36,14 @@ either = { workspace = true, default-features = true }
 fnv = { workspace = true }
 futures = { workspace = true }
 futures-timer = { workspace = true }
-hmac = { workspace = true }
+hmac = { workspace = true, optional = true }
 ip_network = { workspace = true }
 libp2p = { features = ["dns", "identify", "kad", "macros", "mdns", "noise", "ping", "request-response", "tcp", "tokio", "websocket", "yamux"], workspace = true }
 linked_hash_set = { workspace = true }
 litep2p = { workspace = true }
 log = { workspace = true, default-features = true }
 mockall = { workspace = true }
-p256 = { workspace = true, default-features = true }
+p256 = { workspace = true, default-features = true, optional = true }
 parking_lot = { workspace = true, default-features = true }
 partial_sort = { workspace = true }
 pin-project = { workspace = true }
@@ -69,7 +69,7 @@ tokio-stream = { workspace = true }
 unsigned-varint = { features = ["asynchronous_codec", "futures"], workspace = true }
 void = { workspace = true }
 wasm-timer = { workspace = true }
-x509-cert = { features = ["std"], workspace = true }
+x509-cert = { features = ["std"], workspace = true, optional = true }
 zeroize = { workspace = true, default-features = true }
 
 [dev-dependencies]
@@ -88,3 +88,6 @@ criterion = { workspace = true, default-features = true, features = ["async_toki
 
 [features]
 default = []
+# The litep2p WebRTC-Direct transport, for browser light clients. Off by default: it pulls in
+# str0m and OpenSSL, and puts their DTLS/SCTP parsing in front of unauthenticated peers.
+webrtc = ["dep:hmac", "dep:p256", "dep:x509-cert", "litep2p/webrtc"]

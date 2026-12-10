@@ -19,7 +19,7 @@
 //! WebRTC DTLS cert/key generation from the node key, and the public addresses that advertise
 //! the certificate's hash.
 
-use crate::error::Error;
+use crate::{config::is_webrtc_address, error::Error};
 use hmac::{Hmac, Mac};
 use p256::{
 	ecdsa::{
@@ -182,11 +182,6 @@ fn validity() -> Validity {
 	);
 
 	Validity { not_before: Time::UtcTime(not_before), not_after: Time::GeneralTime(not_after) }
-}
-
-/// Whether `address` contains the `webrtc-direct` transport
-pub(crate) fn is_webrtc_address(address: &Multiaddr) -> bool {
-	address.iter().any(|protocol| matches!(protocol, Protocol::WebRTCDirect))
 }
 
 /// Check that `address` is a bare `webrtc-direct` address.

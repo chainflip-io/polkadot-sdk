@@ -18,6 +18,8 @@
 
 //! `NetworkBackend` implementation for `litep2p`.
 
+#[cfg(feature = "webrtc")]
+use crate::webrtc;
 use crate::{
 	config::{
 		FullNetworkConfiguration, IncomingRequest, NodeKeyConfig, NotificationHandshake, Params,
@@ -44,8 +46,10 @@ use crate::{
 		out_events,
 		traits::{BandwidthSink, NetworkBackend, NetworkService},
 	},
-	webrtc, NetworkStatus, NotificationService, ProtocolName,
+	NetworkStatus, NotificationService, ProtocolName,
 };
+#[cfg(feature = "webrtc")]
+use litep2p::transport::webrtc::config::Config as WebRtcTransportConfig;
 
 use codec::Encode;
 use futures::StreamExt;
@@ -59,7 +63,7 @@ use litep2p::{
 		request_response::ConfigBuilder as RequestResponseConfigBuilder,
 	},
 	transport::{
-		tcp::config::Config as TcpTransportConfig, webrtc::config::Config as WebRtcTransportConfig,
+		tcp::config::Config as TcpTransportConfig,
 		websocket::config::Config as WebSocketTransportConfig, ConnectionLimitsConfig, Endpoint,
 	},
 	types::{
@@ -279,6 +283,7 @@ impl Litep2pNetworkBackend {
 		let listen_addr_len = config.network_config.listen_addresses.len();
 		let mut tcp_addresses = Vec::with_capacity(listen_addr_len);
 		let mut websocket_addresses = Vec::with_capacity(listen_addr_len);
+		#[cfg(feature = "webrtc")]
 		let mut webrtc_addresses = Vec::with_capacity(listen_addr_len);
 
 		for addr in &config.network_config.listen_addresses {
@@ -309,10 +314,17 @@ impl Litep2pNetworkBackend {
 					websocket_addresses.push(addr.clone());
 				},
 				// WebRTC-Direct address.
+				#[cfg(feature = "webrtc")]
 				(Some(NetworkProtocol::Udp(_)), Some(NetworkProtocol::WebRTCDirect)) => {
 					// An address carrying anything past `webrtc-direct` is rejected.
 					webrtc::validate_listen_address(addr)?;
 					webrtc_addresses.push(addr.clone());
+				},
+				// Refused rather than ignored, so the node never runs without a listener it was
+				// asked for.
+				#[cfg(not(feature = "webrtc"))]
+				(Some(NetworkProtocol::Udp(_)), Some(NetworkProtocol::WebRTCDirect)) => {
+					return Err(Error::WebRtcNotCompiledIn)
 				},
 				_ => {
 					log::error!(
@@ -323,6 +335,7 @@ impl Litep2pNetworkBackend {
 			};
 		}
 
+		#[cfg_attr(not(feature = "webrtc"), allow(unused_mut))]
 		let mut config_builder = config_builder
 			.with_websocket(WebSocketTransportConfig {
 				listen_addresses: websocket_addresses.into_iter().map(Into::into).collect(),
@@ -337,6 +350,7 @@ impl Litep2pNetworkBackend {
 				..Default::default()
 			});
 
+		#[cfg(feature = "webrtc")]
 		if !webrtc_addresses.is_empty() {
 			let certificate =
 				webrtc::derive_certificate(keypair.secret()).map_err(Error::Litep2p)?;
@@ -1310,13 +1324,15 @@ impl<B: BlockT + 'static, H: ExHashT> NetworkBackend<B, H> for Litep2pNetworkBac
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[cfg(feature = "webrtc")]
+	use crate::config::{ed25519, Secret};
 	use crate::{
-		config::{ed25519, NetworkConfiguration, ProtocolId, Role, Secret},
+		config::{NetworkConfiguration, ProtocolId, Role},
 		service::traits::NetworkStateInfo,
 	};
-	use sc_network_types::{
-		multiaddr::Multiaddr as NetworkMultiaddr, multihash::Multihash as NetworkMultihash,
-	};
+	use sc_network_types::multiaddr::Multiaddr as NetworkMultiaddr;
+	#[cfg(feature = "webrtc")]
+	use sc_network_types::multihash::Multihash as NetworkMultihash;
 	use sp_core::H256;
 	use substrate_test_runtime_client::runtime::Block;
 
@@ -1325,9 +1341,11 @@ mod tests {
 
 	/// `--public-addr` of that node: the routable coordinate peers are told to dial.
 	/// This is the shape an operator supplies when the node sits behind a proxy.
+	#[cfg(feature = "webrtc")]
 	const WEBRTC_PUBLIC_ADDRESS: &str = "/ip4/203.0.113.9/udp/31234/webrtc-direct";
 
 	/// The `/certhash` component of `address`.
+	#[cfg(feature = "webrtc")]
 	fn certhash(address: &NetworkMultiaddr) -> Option<NetworkMultihash> {
 		address.iter().find_map(|protocol| match protocol {
 			NetworkProtocol::Certhash(hash) => Some(hash),
@@ -1373,6 +1391,7 @@ mod tests {
 
 	/// Both the address the node binds and the one it tells peers to dial must carry the node's
 	/// `/certhash`: a `webrtc-direct` dialer has no other way to verify the DTLS handshake.
+	#[cfg(feature = "webrtc")]
 	#[tokio::test]
 	async fn webrtc_addresses_advertised_with_certhash() {
 		let mut network_config = NetworkConfiguration::new_local();
@@ -1406,6 +1425,7 @@ mod tests {
 	/// The default node key (`Secret::New`) generates a fresh key per `into_keypair()` call:
 	/// completing the addresses must pin the resolved key, or the backend would serve a
 	/// certificate matching neither the advertised `/certhash` nor each other's.
+	#[cfg(feature = "webrtc")]
 	#[tokio::test]
 	async fn webrtc_certhash_consistent_with_default_node_key() {
 		let mut network_config = NetworkConfiguration::new_local();
@@ -1433,6 +1453,7 @@ mod tests {
 		assert_eq!(certhash(&advertised[0]), Some(node_certhash));
 	}
 
+	#[cfg(feature = "webrtc")]
 	#[tokio::test]
 	async fn webrtc_public_address_completed_at_config_creation_accepted() {
 		let mut network_config = NetworkConfiguration::new_local();
@@ -1457,6 +1478,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(feature = "webrtc")]
 	#[tokio::test]
 	async fn webrtc_listen_address_with_certhash_refuses_to_start() {
 		let listen_address: NetworkMultiaddr = WEBRTC_LISTEN_ADDRESS.parse().unwrap();
@@ -1489,7 +1511,23 @@ mod tests {
 		);
 	}
 
+	/// Without the `webrtc` feature, a `webrtc-direct` address stops the node from starting
+	/// rather than being dropped.
+	#[cfg(not(feature = "webrtc"))]
+	#[tokio::test]
+	async fn webrtc_address_refused_without_webrtc_feature() {
+		let mut network_config = NetworkConfiguration::new_local();
+		network_config.listen_addresses = vec![WEBRTC_LISTEN_ADDRESS.parse().unwrap()];
+
+		assert!(matches!(
+			network_config.clone().validate_and_complete_webrtc_addresses(),
+			Err(Error::WebRtcNotCompiledIn),
+		));
+		assert!(matches!(start_backend(&network_config), Err(Error::WebRtcNotCompiledIn)));
+	}
+
 	/// A certhash standing in for the node's own.
+	#[cfg(feature = "webrtc")]
 	fn a_certhash() -> NetworkMultihash {
 		sc_network_types::multihash::Code::Sha2_256.digest(b"certificate")
 	}

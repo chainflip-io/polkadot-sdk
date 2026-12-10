@@ -42,10 +42,9 @@ use sc_network_types::{
 	PeerId,
 };
 
-use crate::{
-	service::{ensure_addresses_consistent_with_transport, traits::NetworkBackend},
-	webrtc,
-};
+use crate::service::{ensure_addresses_consistent_with_transport, traits::NetworkBackend};
+#[cfg(feature = "webrtc")]
+use crate::webrtc;
 use codec::Encode;
 use prometheus_endpoint::Registry;
 use zeroize::Zeroize;
@@ -769,9 +768,10 @@ impl NetworkConfiguration {
 	///
 	/// Fails on a `webrtc-direct` address configured for the [`NetworkBackendType::Libp2p`]
 	/// backend, which cannot serve WebRTC, on a public one with no listener behind it, and on any
-	/// of them that is malformed.
+	/// of them that is malformed. Without the `webrtc` feature, fails on any `webrtc-direct`
+	/// address.
 	pub fn validate_and_complete_webrtc_addresses(&mut self) -> Result<(), crate::error::Error> {
-		let has_webrtc_addr = |addrs: &[Multiaddr]| addrs.iter().any(webrtc::is_webrtc_address);
+		let has_webrtc_addr = |addrs: &[Multiaddr]| addrs.iter().any(is_webrtc_address);
 
 		let listen_webrtc = has_webrtc_addr(&self.listen_addresses);
 		let public_webrtc = has_webrtc_addr(&self.public_addresses);
@@ -787,12 +787,16 @@ impl NetworkConfiguration {
 		match (listen_webrtc, public_webrtc) {
 			// Nothing about this configuration is WebRTC.
 			(false, false) => Ok(()),
+			#[cfg(not(feature = "webrtc"))]
+			_ => Err(crate::error::Error::WebRtcNotCompiledIn),
 			// An address peers would be told to dial with no listener behind it.
 			// Defaults addresses has already been appended so we are sure there is effectively
 			// no listener behind.
+			#[cfg(feature = "webrtc")]
 			(false, true) => Err(crate::error::Error::WebRtcTransportNotConfigured),
 			// The node listens for WebRTC, so it presents a certificate which can be
 			// appended to public addresses.
+			#[cfg(feature = "webrtc")]
 			(true, _) => {
 				let keypair = self.node_key.clone().into_keypair()?;
 				// Pin the resolved key, so that each following `into_keypair()` returns
@@ -815,9 +819,9 @@ impl NetworkConfiguration {
 	/// default for a full node. The public WebRTC addresses go with the listeners serving them.
 	/// Dropping one is warned about, as it can only have been configured explicitly.
 	pub fn remove_webrtc_addresses(&mut self) {
-		self.listen_addresses.retain(|address| !webrtc::is_webrtc_address(address));
+		self.listen_addresses.retain(|address| !is_webrtc_address(address));
 		self.public_addresses.retain(|address| {
-			let keep = !webrtc::is_webrtc_address(address);
+			let keep = !is_webrtc_address(address);
 			if !keep {
 				log::warn!(
 					target: crate::LOG_TARGET,
@@ -827,6 +831,13 @@ impl NetworkConfiguration {
 			keep
 		});
 	}
+}
+
+/// Whether `address` contains the `webrtc-direct` transport
+pub(crate) fn is_webrtc_address(address: &Multiaddr) -> bool {
+	address
+		.iter()
+		.any(|protocol| matches!(protocol, multiaddr::Protocol::WebRTCDirect))
 }
 
 /// IPFS server configuration.

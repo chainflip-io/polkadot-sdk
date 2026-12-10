@@ -263,6 +263,7 @@ pub mod service;
 pub mod transport;
 pub mod types;
 pub mod utils;
+#[cfg(feature = "webrtc")]
 mod webrtc;
 
 pub use crate::litep2p::Litep2pNetworkBackend;
