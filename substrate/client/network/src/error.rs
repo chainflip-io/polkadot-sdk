@@ -84,6 +84,7 @@ pub enum Error {
 	)]
 	WebRtcNotSupportedByBackend,
 	/// A `webrtc-direct` address was configured on a node built without WebRTC support.
+	#[cfg(not(feature = "webrtc"))]
 	#[error(
 		"A WebRTC address is configured, but this node was built without WebRTC support \
 		 (the `webrtc` feature of `sc-network`)."
