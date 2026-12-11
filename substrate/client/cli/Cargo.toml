@@ -60,3 +60,5 @@ tempfile = { workspace = true }
 [features]
 default = ["rocksdb"]
 rocksdb = ["sc-client-db/rocksdb"]
+# Listen on WebRTC-Direct by default on non-validators, as upstream does.
+webrtc = ["sc-network/webrtc"]

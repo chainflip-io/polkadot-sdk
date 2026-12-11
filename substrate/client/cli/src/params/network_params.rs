@@ -70,11 +70,12 @@ pub struct NetworkParams {
 	/// By default:
 	/// If `--validator` is passed: `/ip4/0.0.0.0/tcp/<port>` and `/ip6/[::]/tcp/<port>`.
 	/// Otherwise: `/ip4/0.0.0.0/tcp/<port>/ws` and `/ip6/[::]/tcp/<port>/ws`, plus, on the
-	/// litep2p network backend, `/ip4/0.0.0.0/udp/<port>/webrtc-direct` and
-	/// `/ip6/[::]/udp/<port>/webrtc-direct`.
+	/// litep2p network backend of a node built with the `webrtc` feature,
+	/// `/ip4/0.0.0.0/udp/<port>/webrtc-direct` and `/ip6/[::]/udp/<port>/webrtc-direct`.
 	///
 	/// WebRTC addresses (`/ip4/<ip>/udp/<port>/webrtc-direct` and
-	/// `/ip6/<ip>/udp/<port>/webrtc-direct`) only work on the litep2p network backend.
+	/// `/ip6/<ip>/udp/<port>/webrtc-direct`) only work on the litep2p network backend of a node
+	/// built with the `webrtc` feature.
 	#[arg(long, value_name = "LISTEN_ADDR", num_args = 1..)]
 	pub listen_addr: Vec<Multiaddr>,
 
@@ -82,7 +83,8 @@ pub struct NetworkParams {
 	/// relaychain side of the node depending on the position of the flag).
 	///
 	/// Only applies if no explicit `--listen-addr` is passed. Only works on the
-	/// litep2p network backend.
+	/// litep2p network backend. A node built without the `webrtc` feature refuses to start
+	/// with it.
 	#[arg(long)]
 	pub force_enable_webrtc: bool,
 
@@ -257,8 +259,10 @@ impl NetworkParams {
 				]
 			};
 
+			// Without the `webrtc` feature, `--force-enable-webrtc` still adds the addresses, so
+			// that the node refuses to start instead of ignoring the flag.
 			if matches!(self.network_backend, NetworkBackendType::Litep2p) &&
-				(self.force_enable_webrtc || !is_validator)
+				(self.force_enable_webrtc || (cfg!(feature = "webrtc") && !is_validator))
 			{
 				listen_addresses.extend([
 					Multiaddr::empty()
@@ -386,5 +390,40 @@ mod tests {
 		let params = Cli::try_parse_from(["", "--sync", "wArP"]).expect("Parses network params");
 
 		assert_eq!(SyncMode::Warp, params.network_params.sync);
+	}
+
+	/// A non-validator listens on WebRTC by default only when built with the `webrtc` feature.
+	#[test]
+	fn default_webrtc_listen_addresses_follow_webrtc_feature() {
+		let params = Cli::try_parse_from(["", "--network-backend", "litep2p"])
+			.expect("Parses network params")
+			.network_params;
+		let chain_spec: Box<dyn ChainSpec> = Box::new(
+			sc_service::GenericChainSpec::<sc_service::NoExtension, ()>::builder(
+				Default::default(),
+				sc_service::NoExtension::None,
+			)
+			.with_name("test")
+			.with_id("test_id")
+			.with_chain_type(ChainType::Live)
+			.with_genesis_config_patch(Default::default())
+			.build(),
+		);
+
+		let config = params.network_config(
+			&chain_spec,
+			false,
+			false,
+			None,
+			"test",
+			"test",
+			NodeKeyConfig::default(),
+			30333,
+		);
+
+		let listens_on_webrtc = config.listen_addresses.iter().any(|address| {
+			address.iter().any(|protocol| matches!(protocol, Protocol::WebRTCDirect))
+		});
+		assert_eq!(listens_on_webrtc, cfg!(feature = "webrtc"));
 	}
 }

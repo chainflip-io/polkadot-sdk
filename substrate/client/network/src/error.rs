@@ -83,6 +83,13 @@ pub enum Error {
 		 but WebRTC is only supported by the litep2p network backend."
 	)]
 	WebRtcNotSupportedByBackend,
+	/// A `webrtc-direct` address was configured on a node built without WebRTC support.
+	#[cfg(not(feature = "webrtc"))]
+	#[error(
+		"A WebRTC address is configured, but this node was built without WebRTC support \
+		 (the `webrtc` feature of `sc-network`)."
+	)]
+	WebRtcNotCompiledIn,
 	/// The same request-response protocol has been registered multiple times.
 	#[error("Request-response protocol registered multiple times: {protocol}")]
 	DuplicateRequestResponseProtocol {
